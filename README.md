@@ -2,11 +2,11 @@
 
 QuoteFlow turns an item list into a quotation with automatic VAT calculation, customer details and quotation history. The planned stack is a React + TypeScript frontend, a FastAPI backend and PostgreSQL.
 
-**Status: early backend slice (work in progress).** This repository currently contains the FastAPI backend for creating and retrieving quotations with correct VAT and discount math. PDF rendering, PostgreSQL, login and the React UI are **not built yet** (see the roadmap).
+**Status: early backend slice (work in progress).** This repository currently contains the FastAPI backend for creating, retrieving and rendering quotations as PDFs, with correct VAT and discount math. PostgreSQL, login and the React UI are **not built yet** (see the roadmap).
 
 ## What works today
 
-- FastAPI app (`src/quoteflow/app.py`) with `GET /healthz`, `POST /quotations`, `GET /quotations` (history, newest first, `limit`/`offset`) and `GET /quotations/{id}`.
+- FastAPI app (`src/quoteflow/app.py`) with `GET /healthz`, `POST /quotations`, `GET /quotations` (history, newest first, `limit`/`offset`) `GET /quotations/{id}` and `GET /quotations/{id}/pdf`.
 - Pydantic models for customers, line items and quotations (`src/quoteflow/models.py`), with input validation (quantities > 0, prices >= 0, percentages 0-100, ISO 4217 currency codes, email format).
 - Pure-Python pricing module (`src/quoteflow/pricing.py`) using `Decimal` throughout:
   - configurable VAT rate in percent (default `5`, the UAE standard rate); individual lines can be marked `vat_exempt`;
@@ -14,7 +14,8 @@ QuoteFlow turns an item list into a quotation with automatic VAT calculation, cu
   - VAT is charged on the amount after all discounts;
   - rounding to 2 decimal places, half-up, per line; quotation totals are the sums of the rounded line amounts, so lines always add up to the totals.
 - Storage behind a `QuotationRepository` interface with in-memory (default) and SQLite implementations, so PostgreSQL can be swapped in later. Set `QUOTEFLOW_DB=/path/to/file.db` to use SQLite.
-- Pytest suite covering VAT/rounding edge cases, discounts, validation and the API (including SQLite persistence), and GitHub Actions CI running `ruff` and `pytest`.
+- Branded PDF rendering (`src/quoteflow/pdf.py`) with ReportLab: A4 documents with a brand header, quotation number and dates, customer details, line items, discounts, VAT, totals and notes. Long quotations span multiple pages with repeated table headings. PDFs are generated on request from the stored quotation and are not stored separately.
+- Pytest suite covering VAT/rounding edge cases, discounts, validation, the API (including SQLite persistence) and extracted PDF content (using `pypdf`), and GitHub Actions CI running `ruff` and `pytest`.
 
 ## Example
 
@@ -31,6 +32,22 @@ curl -X POST http://127.0.0.1:8000/quotations \
 ```
 
 The response includes each line's `gross`, `discount`, `net`, `vat` and `total`, plus `totals` (`subtotal`, `discount_total`, `net_total`, `vat_total`, `grand_total`). Money values are returned as decimal strings to avoid floating-point drift.
+
+## PDF quotations
+
+Use the `id` returned when creating a quotation:
+
+```bash
+curl -o quotation.pdf http://127.0.0.1:8000/quotations/QUOTATION_ID/pdf
+```
+
+The endpoint returns `application/pdf`, or 404 if the quotation does not exist. Set `QUOTEFLOW_BRAND_NAME` before starting the server to change the brand name (default `QuoteFlow`):
+
+```bash
+QUOTEFLOW_BRAND_NAME="Example Studio" uv run uvicorn quoteflow.app:app --reload
+```
+
+The PDF uses ReportLab's built-in Helvetica fonts, which support Latin text. Logos, custom templates, and Arabic, Hindi or other right-to-left and non-Latin scripts are not supported.
 
 ## Run locally
 
@@ -53,7 +70,7 @@ uv run ruff check .
 ## Roadmap
 
 - [x] Backend slice: models, VAT/discount pricing, create/get/list quotation endpoints, tests, CI
-- [ ] Branded PDF quotation rendering
+- [x] Branded PDF quotation rendering (text-based A4 PDF with a configurable brand name)
 - [ ] PostgreSQL repository (customer records and quotation history)
 - [ ] Role-based login
 - [ ] React + TypeScript frontend
