@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 
 from quoteflow import __version__
 from quoteflow.models import Quotation, QuotationCreate
+from quoteflow.pdf import DEFAULT_BRAND_NAME, render_quotation_pdf
 from quoteflow.pricing import PricingError
 from quoteflow.repository import (
     InMemoryQuotationRepository,
@@ -77,6 +79,33 @@ def create_app(repository: QuotationRepository | None = None) -> FastAPI:
         if quotation is None:
             raise HTTPException(status_code=404, detail="quotation not found")
         return quotation
+
+    @app.get(
+        "/quotations/{quotation_id}/pdf",
+        response_class=Response,
+        tags=["quotations"],
+        responses={
+            200: {
+                "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+                "description": "Quotation rendered as a PDF",
+            },
+            404: {"description": "Quotation not found"},
+        },
+    )
+    def get_quotation_pdf(
+        quotation_id: str,
+        repo: RepoDep,
+    ) -> Response:
+        quotation = repo.get(quotation_id)
+        if quotation is None:
+            raise HTTPException(status_code=404, detail="quotation not found")
+        brand = os.environ.get("QUOTEFLOW_BRAND_NAME", "").strip() or DEFAULT_BRAND_NAME
+        filename = re.sub(r"[^A-Za-z0-9._-]", "_", quotation.number)
+        return Response(
+            content=render_quotation_pdf(quotation, brand_name=brand),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'inline; filename="quotation-{filename}.pdf"'},
+        )
 
     return app
 
