@@ -12,10 +12,18 @@ from quoteflow.models import (
     utcnow,
 )
 from quoteflow.pricing import LineInput, calculate_quotation
-from quoteflow.repository import QuotationRepository
+from quoteflow.repository import CustomerNotFoundError, QuotationRepository
 
 
 def create_quotation(payload: QuotationCreate, repo: QuotationRepository) -> Quotation:
+    customer = payload.customer
+    if payload.customer_id is not None:
+        saved = repo.get_customer(payload.customer_id)
+        if saved is None:
+            raise CustomerNotFoundError(payload.customer_id)
+        customer = saved.details()
+    if customer is None:
+        raise ValueError("provide exactly one of customer or customer_id")
     priced = calculate_quotation(
         [
             LineInput(
@@ -52,7 +60,8 @@ def create_quotation(payload: QuotationCreate, repo: QuotationRepository) -> Quo
         id=uuid4().hex,
         number=repo.next_number(),
         created_at=utcnow(),
-        customer=payload.customer,
+        customer=customer,
+        customer_id=payload.customer_id,
         items=items,
         vat_rate=payload.vat_rate,
         discount_percent=payload.discount_percent,
